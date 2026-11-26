@@ -1,0 +1,58 @@
+[project]
+name = "twys-backend"
+version = "0.1.0"
+description = "Type What You See backend (FastAPI)"
+requires-python = ">=3.13,<3.14"
+license = "MIT"
+dependencies = [
+    "fastapi==0.165.0",
+    "uvicorn[standard]==0.54.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.3",
+    "google-genai==3.6.1",
+    "google-cloud-firestore==2.34.1",
+    "google-cloud-storage==3.17.2",
+    "firebase-admin==7.8.0",
+    "cryptography==50.0.2",
+    "httpx==0.28.1",
+    "pillow==13.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "ruff==0.17.6",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "pytest-cov>=6",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S105", "S106"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+packages = ["app"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["firebase_admin.*", "google.cloud.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["app"]
+addopts = "-q"

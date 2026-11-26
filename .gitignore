@@ -1,0 +1,47 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+.claude/notes/
+.claude/settings.local.json
+
+# Emulators
+.emulator-data/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+*-debug.log
+
+# Frontend
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+frontend/coverage/
+*.tsbuildinfo
+
+# Backend
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+backend/openapi.json
+
+# E2E
+e2e/test-results/
+e2e/playwright-report/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

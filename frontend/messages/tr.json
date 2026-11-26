@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "title": "Type What You See",
+    "description": "Gördüğünü yaz, Gemini yeniden çizsin. GDG Trabzon için canlı, çok oyunculu bir prompt oyunu."
+  },
+  "landing": {
+    "title": "Gördüğünü yaz",
+    "tagline": "Ekranda bir görsel belirir. Birkaç dakikan var: onu öyle bir anlat ki Gemini aynısını çizsin.",
+    "comingSoon": "Sahne hazırlanıyor. Çok yakında!"
+  },
+  "environment": {
+    "badge": "Test ortamı · {label}"
+  },
+  "language": {
+    "label": "Dil",
+    "tr": "Türkçe",
+    "en": "English"
+  },
+  "footer": {
+    "tagline": "Bir GDG Trabzon topluluk projesi · Resmi bir Google ürünü değildir"
+  },
+  "errors": {
+    "notFound": "Aradığın şey burada değil.",
+    "originMismatch": "Bu istek güvenlik kontrolünden geçemedi. Sayfayı yenileyip tekrar dene.",
+    "validation": "Bazı alanları kontrol etmen gerekiyor."
+  }
+}

@@ -1,0 +1,22 @@
+# Local reverse proxy: one origin, as in production (spec §9.2).
+{
+	auto_https off
+	admin off
+}
+
+:8080 {
+	# API, files route and liveness go to FastAPI.
+	@backend path /api/* /healthz
+	reverse_proxy @backend backend:8000
+
+	# Page loads without a locale prefix go to FastAPI, which redirects to the user's
+	# language (cookie, then Accept-Language), exactly as the production image does.
+	@unprefixed {
+		not path /tr /tr/* /en /en/* /_next/* /__nextjs* /favicon.ico
+		not path_regexp \.[A-Za-z0-9]+$
+	}
+	reverse_proxy @unprefixed backend:8000
+
+	# Everything else, including hot-reload websockets, goes to the Next.js dev server.
+	reverse_proxy frontend:3000
+}

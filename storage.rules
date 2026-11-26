@@ -1,0 +1,11 @@
+rules_version = '2';
+
+// Browsers never reach the bucket directly: files are served by GET /api/files/{fileId}
+// (spec §7.7). The backend uses IAM, which these rules don't affect.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

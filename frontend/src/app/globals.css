@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens (spec §8.2). Components use only these, through Tailwind theme
+ * colours such as bg-primary or text-muted; a lint rule rejects raw colours.
+ * Dark is the default theme; [data-theme="light"] is for projectors and daylight.
+ */
+:root {
+  --c-primary: #4285f4;
+  --c-on-primary: #ffffff;
+  --c-primary-container: #1b3a6b;
+  --c-on-primary-container: #d6e3ff;
+
+  --c-danger: #ea4335;
+  --c-on-danger: #ffffff;
+  --c-danger-container: #5c1a14;
+  --c-on-danger-container: #ffdad5;
+
+  --c-warning: #fbbc04;
+  --c-on-warning: #1f1600;
+  --c-warning-container: #fbbc04;
+  --c-on-warning-container: #1f1600;
+
+  --c-success: #34a853;
+  --c-on-success: #ffffff;
+  --c-success-container: #0f3d1e;
+  --c-on-success-container: #c4f0cf;
+
+  --c-stage: #0b1020;
+  --c-surface: #151b2e;
+  --c-surface-raised: #1e2640;
+  --c-on-surface: #f5f7fb;
+  --c-muted: #9aa4b8;
+  --c-outline: #2c3552;
+
+  --c-player-1: #4285f4;
+  --c-player-2: #ea4335;
+  --c-player-3: #fbbc04;
+  --c-player-4: #34a853;
+}
+
+[data-theme="light"] {
+  --c-primary: #1a73e8;
+  --c-primary-container: #d6e3ff;
+  --c-on-primary-container: #0b2a5c;
+  --c-danger: #c5221f;
+  --c-danger-container: #ffdad5;
+  --c-on-danger-container: #410002;
+  --c-success: #188038;
+  --c-success-container: #c4f0cf;
+  --c-on-success-container: #002109;
+  --c-stage: #f5f7fb;
+  --c-surface: #ffffff;
+  --c-surface-raised: #eef1f7;
+  --c-on-surface: #0b1020;
+  --c-muted: #4a5468;
+  --c-outline: #cdd3e0;
+}
+
+@theme inline {
+  --color-primary: var(--c-primary);
+  --color-on-primary: var(--c-on-primary);
+  --color-primary-container: var(--c-primary-container);
+  --color-on-primary-container: var(--c-on-primary-container);
+  --color-danger: var(--c-danger);
+  --color-on-danger: var(--c-on-danger);
+  --color-danger-container: var(--c-danger-container);
+  --color-on-danger-container: var(--c-on-danger-container);
+  --color-warning: var(--c-warning);
+  --color-on-warning: var(--c-on-warning);
+  --color-warning-container: var(--c-warning-container);
+  --color-on-warning-container: var(--c-on-warning-container);
+  --color-success: var(--c-success);
+  --color-on-success: var(--c-on-success);
+  --color-success-container: var(--c-success-container);
+  --color-on-success-container: var(--c-on-success-container);
+  --color-stage: var(--c-stage);
+  --color-surface: var(--c-surface);
+  --color-surface-raised: var(--c-surface-raised);
+  --color-on-surface: var(--c-on-surface);
+  --color-muted: var(--c-muted);
+  --color-outline: var(--c-outline);
+  --color-player-1: var(--c-player-1);
+  --color-player-2: var(--c-player-2);
+  --color-player-3: var(--c-player-3);
+  --color-player-4: var(--c-player-4);
+
+  --font-sans: var(--font-sans), system-ui, sans-serif;
+  --font-code: var(--font-code), ui-monospace, monospace;
+  --font-display: var(--font-display), var(--font-sans), sans-serif;
+}
+
+:focus-visible {
+  outline: 3px solid var(--c-primary);
+  outline-offset: 2px;
+}
+
+/* The blinking text cursor is the game's main motif. */
+.cursor-blink {
+  display: inline-block;
+  margin-left: 0.05em;
+  color: var(--c-primary);
+  animation: cursor-blink 1.1s steps(1) infinite;
+}
+
+@keyframes cursor-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cursor-blink {
+    animation: none;
+  }
+}

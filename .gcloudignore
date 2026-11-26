@@ -1,0 +1,24 @@
+# Keeps local files, secrets and build output out of the Cloud Build source upload.
+.git
+.gitignore
+.github
+.env
+.env.*
+**/.env
+**/.env.*
+.claude/notes
+.claude/settings.local.json
+.emulator-data
+**/node_modules
+frontend/.next
+frontend/out
+**/__pycache__
+**/.venv
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+e2e
+load
+infra
+*.log
+.DS_Store

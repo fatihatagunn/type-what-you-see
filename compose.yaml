@@ -1,0 +1,103 @@
+# Local development stack (spec §9.2). One origin on http://localhost:8080, as in production.
+name: twys
+
+x-backend-env: &backend-env
+  ENVIRONMENT: local
+  ENVIRONMENT_LABEL: local
+  GCP_PROJECT_ID: demo-twys
+  GOOGLE_CLOUD_PROJECT: demo-twys
+  FILES_BUCKET: demo-twys.appspot.com
+  FIREBASE_WEB_CONFIG: '{"apiKey":"demo-api-key","authDomain":"localhost","projectId":"demo-twys","appId":"demo-app"}'
+  VERTEX_MODE: ${VERTEX_MODE:-fake}
+  FIREBASE_AUTH_EMULATOR_HOST: emulators:9299
+  FIRESTORE_EMULATOR_HOST: emulators:8281
+  STORAGE_EMULATOR_HOST: http://emulators:9399
+
+services:
+  proxy:
+    image: caddy:2.10-alpine
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./dev/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - backend
+      - frontend
+
+  backend:
+    build:
+      context: .
+      target: backend-dev
+    environment:
+      <<: *backend-env
+    env_file:
+      # Fatih's personal Vertex AI key for the spike lives here; never committed or printed.
+      - path: backend/.env.local
+        required: false
+    volumes:
+      - ./backend:/app/backend
+      # Keep the container's virtualenv out of the bind mount.
+      - /app/backend/.venv
+    depends_on:
+      - emulators
+
+  frontend:
+    build:
+      context: .
+      target: frontend-dev
+    environment:
+      WATCHPACK_POLLING: "true"
+    volumes:
+      - ./frontend:/app/frontend
+      - frontend_node_modules:/app/frontend/node_modules
+      - frontend_next:/app/frontend/.next
+
+  emulators:
+    build:
+      context: .
+      target: emulators
+    command: >
+      firebase emulators:start --project demo-twys --only auth,firestore,storage
+      --import=/workspace/.emulator-data --export-on-exit=/workspace/.emulator-data
+    ports:
+      # Browsers talk to the emulators directly for sign-in and listeners.
+      - "4200:4200"
+      - "9299:9299"
+      - "8281:8281"
+      - "9399:9399"
+    volumes:
+      # The emulator ignores the multi-database form of firebase.json, so it gets a
+      # single-database copy with the same rules (otherwise it allows everything).
+      - ./firebase.emulators.json:/workspace/firebase.json:ro
+      - ./firestore.rules:/workspace/firestore.rules:ro
+      - ./firestore.indexes.json:/workspace/firestore.indexes.json:ro
+      - ./storage.rules:/workspace/storage.rules:ro
+      - ./.emulator-data:/workspace/.emulator-data
+
+  # One-off runners for checks (make test / make openapi); not started by `make up`.
+  backend-tools:
+    profiles: [tools]
+    build:
+      context: .
+      target: backend-deps
+    environment:
+      <<: *backend-env
+    volumes:
+      - ./backend:/app/backend
+      - /app/backend/.venv
+
+  frontend-tools:
+    profiles: [tools]
+    build:
+      context: .
+      target: frontend-deps
+    environment:
+      NEXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      - ./frontend:/app/frontend
+      - ./backend/openapi.json:/app/backend/openapi.json
+      - frontend_node_modules:/app/frontend/node_modules
+
+volumes:
+  frontend_node_modules:
+  frontend_next:

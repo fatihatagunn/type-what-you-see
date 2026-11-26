@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "title": "Type What You See",
+    "description": "Type what you see and let Gemini redraw it. A live, multiplayer prompt game for GDG Trabzon."
+  },
+  "landing": {
+    "title": "Type what you see",
+    "tagline": "An image appears on screen. You have a few minutes to describe it so well that Gemini draws it again.",
+    "comingSoon": "The stage is being set. Coming soon!"
+  },
+  "environment": {
+    "badge": "Test environment · {label}"
+  },
+  "language": {
+    "label": "Language",
+    "tr": "Türkçe",
+    "en": "English"
+  },
+  "footer": {
+    "tagline": "A GDG Trabzon community project · Not an official Google product"
+  },
+  "errors": {
+    "notFound": "What you're looking for isn't here.",
+    "originMismatch": "This request didn't pass a security check. Reload the page and try again.",
+    "validation": "Some fields need another look."
+  }
+}
