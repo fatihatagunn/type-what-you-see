@@ -364,6 +364,58 @@ def cmd_comment(args: argparse.Namespace) -> None:
         report("comment", True, started, mode=args.mode, model=args.model, **error_fields(exc))
 
 
+def _probe_once(model: str) -> dict[str, Any]:
+    """countTokens (free), then a one-token generation if countTokens passes."""
+    result: dict[str, Any] = {}
+    for name in ("count_tokens", "generate"):
+        started = time.monotonic()
+        try:
+            c = client("key")
+            if name == "count_tokens":
+                c.models.count_tokens(model=model, contents="ok")
+            else:
+                c.models.generate_content(
+                    model=model,
+                    contents="ok",
+                    config=types.GenerateContentConfig(max_output_tokens=1, temperature=0),
+                )
+            result[name] = {"ok": True}
+        except Exception as exc:
+            fields = error_fields(exc)
+            details = fields.get("details") or {}
+            err = details.get("error", {}) if isinstance(details, dict) else {}
+            reasons = [d.get("reason") for d in err.get("details", []) if isinstance(d, dict)]
+            result[name] = {
+                "ok": False,
+                "http": fields.get("http"),
+                "status": fields.get("status"),
+                "reason": [r for r in reasons if r],
+                "message": (fields.get("message") or "")[:300],
+            }
+        result[name]["latency_ms"] = round((time.monotonic() - started) * 1000)
+    return result
+
+
+def cmd_watch(args: argparse.Namespace) -> None:
+    """Probe repeatedly until the outcome differs from --until-not, or time runs out."""
+    deadline = time.monotonic() + args.max_seconds
+    last = None
+    while True:
+        result = _probe_once(args.model)
+        summary = {k: (v["ok"], v.get("http"), v.get("status")) for k, v in result.items()}
+        if summary != last:
+            started = time.monotonic()
+            report("watch", True, started, model=args.model, label=args.label, result=result)
+            last = summary
+        both_ok = result["count_tokens"]["ok"] and result["generate"]["ok"]
+        if both_ok == (args.expect == "ok"):
+            return
+        if time.monotonic() > deadline:
+            print(json.dumps({"timeout": True, "label": args.label}))
+            return
+        time.sleep(args.interval)
+
+
 def cmd_ledger(_: argparse.Namespace) -> None:
     if not LEDGER.exists():
         print("no calls yet")
@@ -419,6 +471,14 @@ def main() -> None:
     p.add_argument("--model", default="multimodalembedding@001")
     p.add_argument("images", nargs="+")
     p.set_defaults(func=cmd_embed_predict)
+
+    p = sub.add_parser("watch")
+    p.add_argument("--model", default="gemini-3.1-flash-lite")
+    p.add_argument("--label", required=True)
+    p.add_argument("--expect", choices=["ok", "error"], required=True)
+    p.add_argument("--interval", type=int, default=20)
+    p.add_argument("--max-seconds", type=int, default=600)
+    p.set_defaults(func=cmd_watch)
 
     sub.add_parser("ledger").set_defaults(func=cmd_ledger)
 
