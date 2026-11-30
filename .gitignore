@@ -40,6 +40,7 @@ e2e/playwright-report/
 *.tfstate
 *.tfstate.*
 *.tfplan
+tfplan
 
 # OS / editors
 .DS_Store

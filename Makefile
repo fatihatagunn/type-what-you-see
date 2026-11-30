@@ -7,7 +7,7 @@ TOOLS := $(COMPOSE) --profile tools run --rm --no-deps
 SERVICE ?= backend
 
 .PHONY: help up down logs lint test test-backend test-frontend test-integration e2e \
-        tools-build shell install openapi check-openapi prod build-runner tf-check
+        tools-build shell install openapi check-openapi prod build-runner tf-check gcp-shared-setup
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n",$$1,$$2}'
@@ -70,12 +70,21 @@ prod: build-runner ## Run the production image locally against the emulators
 	  -e FIREBASE_AUTH_EMULATOR_HOST=emulators:9299 -e FIRESTORE_EMULATOR_HOST=emulators:8281 \
 	  -e STORAGE_EMULATOR_HOST=http://emulators:9399 -e VERTEX_MODE=fake twys-runner
 
-TF_IMAGE := hashicorp/terraform:1.14
+TF_IMAGE := hashicorp/terraform:1.17.2
+TF_ROOTS := shared production test
 tf-check: ## Terraform fmt -check and validate, in a container
-	@if [ -d infra/terraform/shared ]; then \
-	  docker run --rm -v "$$PWD/infra/terraform:/tf" -w /tf $(TF_IMAGE) fmt -check -recursive; \
-	  for root in shared production test; do \
-	    docker run --rm -v "$$PWD/infra/terraform:/tf" -w /tf/$$root $(TF_IMAGE) \
-	      sh -c 'terraform init -backend=false -input=false >/dev/null && terraform validate'; \
-	  done; \
-	else echo "No Terraform roots yet."; fi
+	@docker run --rm -v "$$PWD/infra/terraform:/tf" -w /tf $(TF_IMAGE) fmt -check -recursive
+	@if grep -rq 'aiplatform' infra/terraform --include='*.tf' --exclude='apis.tf'; then \
+	  echo "Vertex AI must not appear in Terraform (spec §1.3)." >&2; exit 1; fi
+	@for root in $(TF_ROOTS); do \
+	  [ -d infra/terraform/$$root ] || continue; \
+	  echo "validate $$root"; \
+	  docker run --rm -v "$$PWD/infra/terraform:/tf" -w /tf/$$root -e TF_DATA_DIR=/tmp/tf --entrypoint sh $(TF_IMAGE) \
+	    -c 'terraform init -backend=false -input=false >/dev/null && terraform validate' || exit 1; \
+	done
+
+gcp-shared-setup: ## Plan the shared root, ask, then apply the saved plan (needs approval, §1.2)
+	scripts/gcp/terraform.sh shared plan
+	@read -r -p "Apply this plan to the app project? Type 'apply': " a; [ "$$a" = apply ]
+	scripts/gcp/terraform.sh shared apply
+	scripts/gcp/terraform.sh shared output

@@ -47,3 +47,11 @@ Each entry: date, decision, reason, alternatives considered.
 
 - **Decision:** the repository is `fatihatagunn/type-what-you-see`. The GCP project ID is `type-what-you-see`, or `twys-game` if that ID is taken.
 - **Reason:** chosen by Fatih.
+
+## 2026-11-30 · Terraform tooling and the shared root
+
+- **Decision:** Terraform 1.17.2 (`hashicorp/terraform:1.17.2`) and the `google` and `google-beta` providers 8.12.0, all pinned exactly. Terraform runs through `scripts/gcp/terraform.sh`, which passes a short-lived `gcloud auth print-access-token` value as `GOOGLE_OAUTH_ACCESS_TOKEN` by name only. Both the provider and the GCS backend accept it. `plan` saves `tfplan` and `apply` applies only that saved plan.
+- **Decision:** every `google_project_service` uses `disable_on_destroy = false` and `deletion_policy = "ABANDON"`, so Terraform can never disable an API (§1.3). The Workload Identity pool and provider use `deletion_policy = "PREVENT"`, because deleting them breaks every deploy and a deleted pool ID stays reserved for 30 days. The Firebase web app uses `ABANDON`, because both environments use it.
+- **Decision:** the project number is a variable, not a `google_project` data source. Reading it needs the Cloud Resource Manager API, which this root enables, so a data source fails on the first plan.
+- **Decision:** the providers set `user_project_override` with the app project as `billing_project`, because the Firebase APIs refuse user credentials without a quota project.
+- **Alternatives:** Terraform 1.14 (the scaffold's first pick; 1.17 is current). Enabling the bootstrap APIs with `gcloud` instead of Terraform (more manual steps).
