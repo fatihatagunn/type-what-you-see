@@ -3,6 +3,7 @@
 #
 #   scripts/gcp/terraform.sh <shared|production|test> plan
 #   scripts/gcp/terraform.sh <shared|production|test> apply
+#   scripts/gcp/terraform.sh <shared|production|test> output [args]
 #
 # `plan` writes <root>/tfplan. `apply` applies exactly that saved plan, so what
 # was reviewed is what is applied. Credentials are a short-lived access token
@@ -10,20 +11,36 @@
 # in logs. Never run this from CI.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-# shellcheck source=common.sh
-source "$here/common.sh"
 
 root="${1:?usage: terraform.sh <shared|production|test> <plan|apply|output|init>}"
 action="${2:?usage: terraform.sh <root> <plan|apply|output|init>}"
-case "$root" in shared | production | test) ;; *) echo "Unknown root: $root" >&2; exit 2 ;; esac
+case "$root" in
+  shared) export ENVIRONMENT=production ;; # only for common.sh; shared has no environment
+  production | test) export ENVIRONMENT="$root" ;;
+  *) echo "Unknown root: $root" >&2; exit 2 ;;
+esac
+# shellcheck source=common.sh
+source "$here/common.sh"
 [ -n "${CI:-}" ] && { echo "Terraform never runs in CI (spec §10.3)." >&2; exit 1; }
 
 GOOGLE_OAUTH_ACCESS_TOKEN="$(gcloud auth print-access-token)"
 export GOOGLE_OAUTH_ACCESS_TOKEN
 
+# Deploys own ENVIRONMENT_LABEL. Pass the running value back so that a plan
+# after a deploy stays clean (spec §10.3).
+TF_VAR_environment_label=""
+if [ "$root" = test ]; then
+  TF_VAR_environment_label="$(gcloud run services describe "$SERVICE" --project "$PROJECT_ID" \
+    --region "$REGION" \
+    --format='value(spec.template.spec.containers[0].env.filter("name","ENVIRONMENT_LABEL").value)' \
+    2>/dev/null || true)"
+fi
+export TF_VAR_environment_label
+
 tf() {
   docker run --rm -i \
     -e GOOGLE_OAUTH_ACCESS_TOKEN \
+    -e TF_VAR_environment_label \
     -e TF_IN_AUTOMATION=1 \
     -v "$REPO_ROOT/infra/terraform:/tf" \
     -w "/tf/$root" \

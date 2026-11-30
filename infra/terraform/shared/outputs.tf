@@ -23,3 +23,8 @@ output "firebase_web_config" {
     appId             = google_firebase_web_app.this.app_id
   })
 }
+
+output "firebase_sessions_role" {
+  description = "Custom role for the runtime service accounts."
+  value       = google_project_iam_custom_role.firebase_sessions.name
+}
