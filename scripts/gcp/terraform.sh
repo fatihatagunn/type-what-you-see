@@ -19,7 +19,7 @@ case "$root" in
   production | test) export ENVIRONMENT="$root" ;;
   *) echo "Unknown root: $root" >&2; exit 2 ;;
 esac
-# shellcheck source=common.sh
+# shellcheck source=SCRIPTDIR/common.sh
 source "$here/common.sh"
 [ -n "${CI:-}" ] && { echo "Terraform never runs in CI (spec §10.3)." >&2; exit 1; }
 

@@ -1,0 +1,2 @@
+# api_ok takes optional extra status codes; calling it without arguments is intended.
+disable=SC2119

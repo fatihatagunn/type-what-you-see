@@ -25,3 +25,40 @@ export PROJECT_ID REGION APP ENVIRONMENT SERVICE REPOSITORY SERVICE_ACCOUNT \
   BUILD_SERVICE_ACCOUNT DATABASE FILES_BUCKET BUILD_BUCKET IMAGE_BASE TF_IMAGE REPO_ROOT
 
 secret_name() { printf '%s%s' "$1" "$suffix"; } # secret_name cookie-keys -> cookie-keys-test
+
+# The deterministic <service>-<project-number>.<region>.run.app URL, read from
+# the service's run.googleapis.com/urls annotation (spec §10.9.2).
+service_url() {
+  gcloud run services describe "$SERVICE" --project "$PROJECT_ID" --region "$REGION" --format=json |
+    jq -r '.metadata.annotations["run.googleapis.com/urls"] | fromjson | .[0]'
+}
+
+# Every run.app hostname of the service, one per line.
+service_hosts() {
+  gcloud run services describe "$SERVICE" --project "$PROJECT_ID" --region "$REGION" --format=json |
+    jq -r '.metadata.annotations["run.googleapis.com/urls"] | fromjson | .[] | sub("^https://"; "")'
+}
+
+# Authenticated REST call: api <method> <url> [json-body]. Bills the app project.
+api() {
+  local method="$1" url="$2" body="${3:-}"
+  local args=(-sS -X "$method" -H "Authorization: Bearer $(gcloud auth print-access-token)"
+    -H "X-Goog-User-Project: $PROJECT_ID" -H "Content-Type: application/json" -w '\n%{http_code}')
+  [ -n "$body" ] && args+=(--data-binary "$body")
+  curl "${args[@]}" "$url"
+}
+
+# Splits api output: prints the body, returns 0 for 2xx, otherwise prints the
+# body to stderr and returns 1. Pass extra accepted codes, e.g. `api_ok 409`.
+api_ok() {
+  local out code body
+  out="$(cat)"
+  code="${out##*$'\n'}"
+  body="${out%$'\n'*}"
+  if [[ "$code" == 2* ]] || [[ " $* " == *" $code "* ]]; then
+    printf '%s\n' "$body"
+  else
+    printf 'HTTP %s: %s\n' "$code" "$body" >&2
+    return 1
+  fi
+}

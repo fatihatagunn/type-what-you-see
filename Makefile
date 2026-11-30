@@ -6,8 +6,9 @@ COMPOSE := docker compose
 TOOLS := $(COMPOSE) --profile tools run --rm --no-deps
 SERVICE ?= backend
 
-.PHONY: help up down logs lint test test-backend test-frontend test-integration e2e \
-        tools-build shell install openapi check-openapi prod build-runner tf-check gcp-shared-setup
+.PHONY: help up down logs lint test test-backend test-frontend test-integration e2e test-shell \
+        tools-build shell install openapi check-openapi prod build-runner tf-check gcp-shared-setup \
+        gcp-test-setup gcp-prod-setup gcp-env-setup gcp-firestore-rules gcp-hosts deploy
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n",$$1,$$2}'
@@ -23,7 +24,10 @@ down: ## Stop the dev stack
 logs: ## Follow dev stack logs
 	$(COMPOSE) logs -f
 
-test: test-backend test-frontend ## Lint, typecheck and unit tests (what CI runs)
+test: test-backend test-frontend test-shell ## Lint, typecheck and unit tests (what CI runs)
+
+test-shell: ## Shell scripts: shellcheck (in a container)
+	docker run --rm -v "$$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.11.0 -x scripts/gcp/*.sh
 
 test-backend: ## Backend: ruff, mypy, pytest (in the backend-test image)
 	docker build --target backend-test -t twys-backend-test .
@@ -88,3 +92,33 @@ gcp-shared-setup: ## Plan the shared root, ask, then apply the saved plan (needs
 	@read -r -p "Apply this plan to the app project? Type 'apply': " a; [ "$$a" = apply ]
 	scripts/gcp/terraform.sh shared apply
 	scripts/gcp/terraform.sh shared output
+
+# ENVIRONMENT selects the environment for the gcp-* and deploy targets (spec §10.9.2).
+ENVIRONMENT ?= production
+export ENVIRONMENT
+
+gcp-test-setup: ## Test: Terraform plan, ask, apply, then rules, domains, GitHub (needs approval)
+	$(MAKE) gcp-env-setup ENVIRONMENT=test
+
+gcp-prod-setup: ## Production: Terraform plan, ask, apply, then rules, domains, GitHub (needs approval)
+	$(MAKE) gcp-env-setup ENVIRONMENT=production
+
+gcp-env-setup:
+	scripts/gcp/terraform.sh $(ENVIRONMENT) plan
+	@read -r -p "Apply this plan to $(ENVIRONMENT)? Type 'apply': " a; [ "$$a" = apply ]
+	scripts/gcp/terraform.sh $(ENVIRONMENT) apply
+	scripts/gcp/deploy-firestore.sh --rules
+	scripts/gcp/deploy-firestore.sh --indexes-only
+	scripts/gcp/auth-domains.sh
+	scripts/gcp/github-setup.sh
+	@echo "Hosts in $(ENVIRONMENT):"; scripts/gcp/hosts.sh list
+	@echo "Add a host with: ENVIRONMENT=$(ENVIRONMENT) make gcp-hosts ACTION=add EMAIL=<address>"
+
+gcp-firestore-rules: ## Deploy Firestore rules for ENVIRONMENT (test first; production needs approval)
+	scripts/gcp/deploy-firestore.sh --rules
+
+gcp-hosts: ## Host allowlist for ENVIRONMENT: ACTION=list|add|remove EMAIL=...
+	scripts/gcp/hosts.sh $(or $(ACTION),list) $(EMAIL)
+
+deploy: ## Deploy HEAD: ENVIRONMENT=test make deploy, or make deploy (production, needs approval)
+	scripts/gcp/local-deploy.sh

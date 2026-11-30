@@ -22,3 +22,5 @@ load
 infra
 *.log
 .DS_Store
+backend/.spike-output
+**/.terraform
