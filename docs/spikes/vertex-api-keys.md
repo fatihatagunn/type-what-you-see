@@ -2,7 +2,7 @@
 
 PROJECT_SPEC.md §7.8.1. Session 1 ran on 2026-11-29 in a personal test project (`twys-spike`). The key was bound to a service account that has only **Vertex AI User**, and it was restricted to the Vertex AI API. The script is `backend/scripts/spike/vertex_spike.py`; it never prints the key.
 
-**Status:** done, apart from the disabled-API case of question 5 (see "Next steps"). Session 2 ran on 2026-11-30 with a new key bound to the same service account, allowed for both the Agent Platform API and the Gemini API.
+**Status:** done. Session 2 ran on 2026-11-30 with a new key bound to the same service account, allowed for both the Agent Platform API and the Gemini API.
 
 ## Summary
 
@@ -11,7 +11,7 @@ PROJECT_SPEC.md §7.8.1. Session 1 ran on 2026-11-29 in a personal test project 
 | 1. Image generation with a service-account-bound API key | **Works.** `gemini-3.1-flash-image`, aspect ratio set with `image_config.aspect_ratio`. 15–17 s per image |
 | 2. Image embeddings with the same key | **`gemini-embedding-2` does not work** (401, API keys not supported). **`multimodalembedding@001` works** through the REST `predict` endpoint. No project ID needed |
 | 3. Commentary (text generation with image input) | **Works.** `gemini-3.1-flash-lite`, about 4.7 s with two 512 px JPEGs |
-| 4. Cheapest useful validation | `countTokens` on `gemini-3.1-flash-lite`. It is free and catches an invalid or deleted key. Whether it catches missing billing or a missing role is still to be tested (question 5) |
+| 4. Cheapest useful validation | `countTokens` on `gemini-3.1-flash-lite`. It is free and catches an invalid or deleted key. It also catches a missing role, a wrong key restriction and a disabled API (session 2). Missing billing was not tested |
 | Does the request need the project ID? | **Yes, for the `global` endpoint**, which we need because of the rate limits (session 2). With the key alone, the service resolves the key's own project but always uses `europe-west1`, where 429s were much more frequent. `global` needs `projects/<id or number>/locations/global/…`; the `-` wildcard is refused (403). The setup guide asks for the project ID |
 
 Fallbacks A and B from the spec are **not needed**: `multimodalembedding@001` is a working multimodal embedding with API keys.
@@ -102,10 +102,11 @@ The `europe-west1` region the key resolves to is also the right one for us: it i
 | Unknown model ID | 404 | `NOT_FOUND` | — | "Publisher model `…` was not found or your project does not have access to it" |
 | Service account lacks **Vertex AI User** (session 2) | 403 | `PERMISSION_DENIED` | `IAM_PERMISSION_DENIED` | "Permission 'aiplatform.endpoints.predict' denied on resource '//aiplatform.googleapis.com/projects/<number>/locations/europe-west1/publishers/google/models/…'" |
 | Key restricted to another API (session 2) | 403 | `PERMISSION_DENIED` | `API_KEY_SERVICE_BLOCKED` | "Requests to this API aiplatform.googleapis.com method … are blocked." |
+| Agent Platform API disabled in the key's project (session 2) | 403 | `PERMISSION_DENIED` | `SERVICE_DISABLED` | "Agent Platform API has not been used in project … before or it is disabled. Enable it by visiting …" The `ErrorInfo` metadata carries `activationUrl` and `consumer` |
 
 Session 2 notes on broken setups:
 
-- `countTokens` detects both the missing role and the wrong restriction, so it remains the validation call.
+- `countTokens` detects the missing role, the wrong restriction and the disabled API, so it remains the validation call. For a disabled API, the backend can show the `activationUrl` from the error details as the fix link. It identifies the participant's own project, so it is safe to show to them; it is never logged together with the key.
 - **Timing:**
   - Removing the role took effect after about 1.5 minutes, and restoring it after about 1 minute.
   - After the restriction changed, requests alternated between success and `API_KEY_SERVICE_BLOCKED` for several minutes.
@@ -168,15 +169,14 @@ Session 2:
 
 ## Next steps
 
-1. **Disabled API (question 5, remaining case).** Fatih disables the Agent Platform API in the personal project for a few minutes. One `countTokens` call records the error; then he enables it again. Until then the backend maps any other 403 `SERVICE_DISABLED` to "enable the Agent Platform API".
-2. **Re-check calibration and 429 handling** on the test environment with several real keys and real player prompts.
-3. **Update the setup guide.** Update `docs/participant-setup.md` and the in-app guide with:
+1. **Re-check calibration and 429 handling** on the test environment with several real keys and real player prompts.
+2. **Update the setup guide.** Update `docs/participant-setup.md` and the in-app guide with:
    - the console names;
    - the project ID step;
    - "choose the API when you create the key; if it is wrong, delete the key and create a new one";
    - "wait 2–3 minutes after a fix";
    - the error messages above.
-4. **Set the runtime configuration from this report:**
+3. **Set the runtime configuration from this report:**
    - `IMAGE_MODEL=gemini-3.1-flash-image`
    - `EMBEDDING_MODEL=multimodalembedding@001`
    - `COMMENTARY_MODEL=gemini-3.1-flash-lite`
