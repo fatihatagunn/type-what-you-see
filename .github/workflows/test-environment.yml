@@ -1,0 +1,148 @@
+name: Test environment
+
+# Label-driven PR deploys (spec §10.9.5). Add `deploy:test` to a PR to deploy it;
+# the last labelled PR wins.
+
+on:
+  pull_request:
+    types: [labeled, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+
+env:
+  LABEL: deploy:test
+  ENVIRONMENT: test
+  MARKER: "<!-- test-environment -->"
+
+jobs:
+  deploy:
+    name: Deploy to test
+    # Same-repository PRs only (forks get no credentials), and only events
+    # about the deploy label or a labelled PR; closed only when merged.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'deploy:test') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'deploy:test') &&
+      (github.event.action != 'closed' || github.event.pull_request.merged)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    # One deploy at a time. A newer request replaces a queued one; a running
+    # deploy is never cut off halfway.
+    concurrency:
+      group: test-environment
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      ACTION: ${{ github.event.action }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+    steps:
+      - name: Resolve what to deploy
+        id: target
+        run: |
+          # A queued run may start after the label moved to another PR.
+          if ! gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name' | grep -qxF "$LABEL"; then
+            echo "skip=true" >>"$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$ACTION" = closed ]; then
+            ref="$BASE_REF"
+            sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$BASE_REF" --jq .sha)"
+            name="$BASE_REF · ${sha:0:7}"
+            source="$BASE_REF"
+          else
+            ref="$HEAD_REF"
+            # Latest head, in case more commits arrived while queued.
+            sha="$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)"
+            name="PR #$PR · ${sha:0:7}"
+            source="pr-$PR"
+          fi
+          printf 'skip=false\nref=%s\nsha=%s\nname=%s\nsource=%s\n' "$ref" "$sha" "$name" "$source" >>"$GITHUB_OUTPUT"
+
+      - name: Take over the test environment
+        if: steps.target.outputs.skip == 'false' && github.event.action == 'labeled'
+        run: |
+          for other in $(gh pr list -R "$GITHUB_REPOSITORY" --label "$LABEL" --state open --json number --jq '.[].number'); do
+            [ "$other" = "$PR" ] && continue
+            gh pr edit "$other" -R "$GITHUB_REPOSITORY" --remove-label "$LABEL"
+            gh pr comment "$other" -R "$GITHUB_REPOSITORY" --body \
+              "The test environment was taken over by #$PR, so this PR is no longer deployed there. Add the \`$LABEL\` label again to deploy it."
+          done
+
+      - uses: actions/checkout@v5
+        if: steps.target.outputs.skip == 'false'
+        with:
+          ref: ${{ steps.target.outputs.sha }}
+          persist-credentials: false # the token must not reach the uploaded build source
+
+      - uses: google-github-actions/auth@v3
+        if: steps.target.outputs.skip == 'false'
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_TEST_DEPLOYER }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+        if: steps.target.outputs.skip == 'false'
+
+      # Changed from the reference: Cloud Build builds and pushes the image (§10.6).
+      - name: Build the image with Cloud Build
+        if: steps.target.outputs.skip == 'false'
+        env:
+          SHA: ${{ steps.target.outputs.sha }}
+        run: scripts/gcp/build-image.sh "$SHA"
+
+      # The deployer may only manage the test database's indexes, not rules.
+      - name: Create database indexes
+        if: steps.target.outputs.skip == 'false'
+        run: scripts/gcp/deploy-firestore.sh --indexes-only
+
+      - name: Deploy
+        id: deploy
+        if: steps.target.outputs.skip == 'false'
+        env:
+          SHA: ${{ steps.target.outputs.sha }}
+          ENVIRONMENT_LABEL: ${{ steps.target.outputs.name }}
+          SOURCE: ${{ steps.target.outputs.source }}
+        run: |
+          scripts/gcp/deploy.sh --direct "$SHA" "$ENVIRONMENT_LABEL" "$SOURCE"
+          echo "url=$(bash -c 'source scripts/gcp/common.sh && service_url')" >>"$GITHUB_OUTPUT"
+
+      - name: Smoke test
+        if: steps.target.outputs.skip == 'false'
+        run: scripts/gcp/smoke-test.sh
+
+      - name: Report on the pull request
+        if: always() && steps.target.outputs.skip == 'false'
+        env:
+          OUTCOME: ${{ job.status }}
+          URL: ${{ steps.deploy.outputs.url }}
+          REF: ${{ steps.target.outputs.ref }}
+          SHA: ${{ steps.target.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$OUTCOME" != success ]; then
+            what="❌ Deploying $SHA failed. The test environment keeps its previous deployment."
+          elif [ "$ACTION" = closed ]; then
+            what="Merged, so the test environment now runs \`$REF\` at $SHA."
+          else
+            what="This PR is deployed to the test environment at $SHA. New commits are deployed automatically while the \`$LABEL\` label is on."
+          fi
+          body="$MARKER
+          🧪 **Test environment:** ${URL:-not deployed}
+
+          $what
+
+          [Deploy log]($RUN_URL) · $(date -u '+%Y-%m-%d %H:%M UTC')"
+          # Keep one updated comment per PR instead of one per push.
+          comment="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.body | startswith(env.MARKER)) | .id' | tail -n 1)"
+          if [ -n "$comment" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment" -f body="$body" >/dev/null
+          else
+            gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body "$body"
+          fi

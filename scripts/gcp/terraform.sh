@@ -19,7 +19,7 @@ case "$root" in
   production | test) export ENVIRONMENT="$root" ;;
   *) echo "Unknown root: $root" >&2; exit 2 ;;
 esac
-# shellcheck source=common.sh
+# shellcheck source=SCRIPTDIR/common.sh
 source "$here/common.sh"
 [ -n "${CI:-}" ] && { echo "Terraform never runs in CI (spec §10.3)." >&2; exit 1; }
 
@@ -31,9 +31,8 @@ export GOOGLE_OAUTH_ACCESS_TOKEN
 TF_VAR_environment_label=""
 if [ "$root" = test ]; then
   TF_VAR_environment_label="$(gcloud run services describe "$SERVICE" --project "$PROJECT_ID" \
-    --region "$REGION" \
-    --format='value(spec.template.spec.containers[0].env.filter("name","ENVIRONMENT_LABEL").value)' \
-    2>/dev/null || true)"
+    --region "$REGION" --format=json 2>/dev/null |
+    jq -r '.spec.template.spec.containers[0].env[]? | select(.name == "ENVIRONMENT_LABEL") | .value' || true)"
 fi
 export TF_VAR_environment_label
 

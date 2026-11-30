@@ -1,0 +1,33 @@
+# Builds the production image (spec §10.6). Runs as the environment's build
+# service account; scripts/gcp/build-image.sh passes the substitutions.
+steps:
+  # Layer cache from the image production or test is serving now, if any.
+  - id: pull-cache
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args: ["-c", "docker pull ${_CACHE_IMAGE} || true"]
+
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    env: ["DOCKER_BUILDKIT=1"]
+    args:
+      - build
+      - --target=runner
+      - --build-arg=BUILDKIT_INLINE_CACHE=1
+      - --cache-from=${_CACHE_IMAGE}
+      - --tag=${_IMAGE}
+      - .
+
+images:
+  - ${_IMAGE}
+
+substitutions:
+  _IMAGE: ""
+  _CACHE_IMAGE: ""
+
+options:
+  # Builds that run as a user-specified service account must choose a logging
+  # option. Logs go to the build bucket only (--gcs-log-dir).
+  logging: GCS_ONLY
+
+timeout: 1200s

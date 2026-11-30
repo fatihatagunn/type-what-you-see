@@ -63,3 +63,12 @@ resource "google_project_iam_member" "deployer_index_admin" {
     expression = local.database_condition
   }
 }
+
+# gcloud builds submit reads the staging bucket's metadata before uploading,
+# which roles/storage.objectAdmin doesn't cover. Only buckets.get and
+# buckets.list, on this bucket only.
+resource "google_storage_bucket_iam_member" "deployer_build_bucket_viewer" {
+  bucket = google_storage_bucket.builds.name
+  role   = "roles/storage.bucketViewer"
+  member = google_service_account.deployer.member
+}

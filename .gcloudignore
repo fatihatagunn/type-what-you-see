@@ -1,4 +1,6 @@
 # Keeps local files, secrets and build output out of the Cloud Build source upload.
+# Credentials written by google-github-actions/auth into the workspace.
+gha-creds-*.json
 .git
 .gitignore
 .github
@@ -22,3 +24,5 @@ load
 infra
 *.log
 .DS_Store
+backend/.spike-output
+**/.terraform

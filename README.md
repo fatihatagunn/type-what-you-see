@@ -67,7 +67,7 @@ In `test` and `production` the backend refuses to start if a required setting is
 
 ## Deployment
 
-There are two environments, production and test, in one GCP project. Merging to `main` deploys production, and adding the `deploy:test` label to a pull request deploys it to test. Details will be in `docs/deployment.md`.
+There are two environments, production and test, in one GCP project. Merging to `main` deploys production, and adding the `deploy:test` label to a pull request deploys it to test. See [docs/deployment.md](docs/deployment.md) for resources, provisioning and deploys.
 
 ## Licence
 

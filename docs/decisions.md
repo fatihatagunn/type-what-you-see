@@ -68,3 +68,13 @@ Each entry: date, decision, reason, alternatives considered.
 - **Reason:** ignoring the whole env list would hide changes to static settings. Ignoring one env entry isn't possible.
 - **Decision:** secrets are mounted only after they have a version (`mounted_secrets` in each root's `terraform.tfvars`), because Cloud Run refuses a revision that references a secret without one. First apply: containers only; Fatih adds the values; then the names are added and applied again.
 - **Alternatives:** a placeholder secret version (would put a fake value in Secret Manager); deploy scripts owning all env vars (spreads configuration across two places).
+
+## 2026-11-30 · Host allowlist format
+
+- **Decision:** `config/hosts` holds `emails`, an array of lower-case email addresses. `scripts/gcp/hosts.sh` (behind `make gcp-hosts`) adds and removes addresses with Firestore array transforms, so concurrent changes never overwrite each other. The address is a parameter and is never committed.
+- **Alternatives:** one document per host (more reads per check); a map keyed by email (awkward to transform with dots in keys).
+
+## 2026-11-30 · Deploy scripts use REST where gcloud has no command
+
+- **Decision:** Firestore indexes and rules, Firebase Auth authorised domains, the allowlist and the service labels are changed with `curl` and `jq` against the REST APIs (`api` and `api_ok` in `scripts/gcp/common.sh`), so neither the runner nor a developer machine needs Node.js or the Firebase CLI. Service labels are patched with `updateMask=labels`, which records what runs without creating a revision.
+- **Alternatives:** the Firebase CLI in a container (heavier, and it needs its own login on developer machines).

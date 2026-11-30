@@ -47,8 +47,8 @@ class Health(BaseModel):
     status: str
 
 
-@router.get("/healthz", response_model=Health, tags=["system"])
-async def healthz() -> Health:
+@router.get("/api/health", response_model=Health, tags=["system"])
+async def health() -> Health:
     return Health(status="ok")
 
 
