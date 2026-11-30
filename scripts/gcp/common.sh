@@ -62,3 +62,41 @@ api_ok() {
     return 1
   fi
 }
+
+# GitHub side of the production workflow (spec §10.8).
+REPO="${GITHUB_REPOSITORY:-fatihatagunn/type-what-you-see}"
+HOLD_LABEL="${HOLD_LABEL:-deploy:main}"
+# Keep in sync with APP_TIME_ZONE in infra/terraform/modules/environment/settings.tf.
+APP_TIME_ZONE="${APP_TIME_ZONE:-Europe/Istanbul}"
+export REPO HOLD_LABEL APP_TIME_ZONE
+
+# Keeps one comment per PR, found by its first line: upsert_comment <pr> <marker> <text>.
+upsert_comment() {
+  local pr="$1" marker="$2" body id
+  body="$(printf '%s\n%s' "$marker" "$3")"
+  id="$(MARKER="$marker" gh api "repos/${REPO}/issues/${pr}/comments" --paginate \
+    --jq '.[] | select(.body | startswith(env.MARKER)) | .id' | tail -n 1)"
+  if [ -n "$id" ]; then
+    gh api -X PATCH "repos/${REPO}/issues/comments/${id}" -f body="$body" >/dev/null
+  else
+    gh pr comment "$pr" -R "$REPO" --body "$body" >/dev/null
+  fi
+}
+
+# Open PRs that carry the deploy:main label, space separated. Empty means no hold.
+held_prs() {
+  gh pr list -R "$REPO" --label "$HOLD_LABEL" --state open --json number --jq '[.[].number] | join(" ")'
+}
+
+# Refuses manual production changes while a PR holds production (spec §10.8).
+refuse_during_hold() {
+  local held
+  held="$(held_prs)"
+  [ -z "$held" ] || { echo "PR #${held} carries ${HOLD_LABEL} and may hold production; refusing." >&2; exit 1; }
+}
+
+# Refuses production deploys while the event freeze is on (spec §10.8, §13).
+refuse_during_freeze() {
+  [ "$(gh variable get PROD_DEPLOY_FREEZE -R "$REPO" 2>/dev/null || true)" != true ] ||
+    { echo "PROD_DEPLOY_FREEZE is on; refusing to deploy production." >&2; exit 1; }
+}

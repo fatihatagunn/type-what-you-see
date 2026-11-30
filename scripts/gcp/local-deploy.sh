@@ -6,7 +6,6 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=SCRIPTDIR/common.sh
 source "$here/common.sh"
-repo="${GITHUB_REPOSITORY:-fatihatagunn/type-what-you-see}"
 
 if ! git -C "$REPO_ROOT" diff --quiet || ! git -C "$REPO_ROOT" diff --cached --quiet; then
   echo "Commit or stash your changes first." >&2
@@ -19,8 +18,8 @@ if [ "$ENVIRONMENT" = production ]; then
   [ "$branch" = main ] || { echo "Production deploys only from main." >&2; exit 1; }
   [ "$sha" = "$(git -C "$REPO_ROOT" ls-remote origin refs/heads/main | cut -f1)" ] ||
     { echo "Local main differs from origin/main." >&2; exit 1; }
-  held="$(gh pr list -R "$repo" --label deploy:main --state open --json number --jq '.[].number')"
-  [ -z "$held" ] || { echo "PR #$held holds production (deploy:main); refusing." >&2; exit 1; }
+  refuse_during_hold
+  refuse_during_freeze
 fi
 
 "$here/build-image.sh" "$sha"

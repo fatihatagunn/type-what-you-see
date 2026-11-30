@@ -1,0 +1,29 @@
+name: Production hold trigger
+
+# Starts the production workflow right away when something changes on a PR that
+# carries deploy:main (spec §10.8.2). It has no cloud credentials; the
+# production workflow checks everything again, from main.
+
+on:
+  pull_request:
+    types: [labeled, unlabeled, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    name: Ask the production workflow to reconcile
+    # Same-repository PRs only, and only events about the hold label or a PR that carries it.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.label.name == 'deploy:main' ||
+       contains(github.event.pull_request.labels.*.name, 'deploy:main'))
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # Events created with GITHUB_TOKEN don't start workflows, except workflow_dispatch.
+      - run: gh workflow run deploy-production.yml --ref main -R "$GITHUB_REPOSITORY" -f reason=hold

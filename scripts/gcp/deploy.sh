@@ -4,6 +4,7 @@
 #   deploy.sh --direct <sha> <label>      test: deploy and send all traffic
 #   deploy.sh --candidate <sha>           deploy a revision without traffic, tagged candidate
 #   deploy.sh --promote <sha> <source>    send all traffic to the candidate and record it
+#   deploy.sh --record <sha> <source>     record what runs (labels, image tags); used by rollback.sh
 #
 # Only the image (and ENVIRONMENT_LABEL in test) changes. Every other setting
 # belongs to Terraform.
@@ -12,7 +13,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=SCRIPTDIR/common.sh
 source "$here/common.sh"
 
-mode="${1:?usage: deploy.sh --direct|--candidate|--promote <sha> [...]}"
+mode="${1:?usage: deploy.sh --direct|--candidate|--promote|--record <sha> [...]}"
 sha="${2:?missing sha}"
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "Use the full commit SHA." >&2; exit 2; }
 image="${IMAGE_BASE}:${sha}"
@@ -77,6 +78,10 @@ case "$mode" in
     gcloud run services update-traffic "$SERVICE" "${run[@]}" --to-revisions "${revision}=100"
     move_tags
     set_labels "$source"
+    ;;
+  --record)
+    move_tags
+    set_labels "${3:?missing source}"
     ;;
   *)
     echo "Unknown mode: $mode" >&2
