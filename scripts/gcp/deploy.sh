@@ -28,16 +28,32 @@ set_labels() {
   api PATCH "${url}?updateMask=labels" "{\"labels\": ${labels}}" | api_ok >/dev/null
 }
 
+# Points a tag at a version, creating it if needed. Uses the REST API because
+# `gcloud artifacts docker tags add` deletes and re-creates an existing tag,
+# and the deployer may update tags but not delete them.
+set_tag() {
+  local tag="$1" version="$2" out
+  out="$(api GET "${packages}/tags/${tag}")"
+  if [ "${out##*$'\n'}" = 404 ]; then
+    api POST "${packages}/tags?tagId=${tag}" "{\"version\": \"${version}\"}" | api_ok >/dev/null
+  else
+    api_ok <<<"$out" >/dev/null
+    api PATCH "${packages}/tags/${tag}?updateMask=version" "{\"version\": \"${version}\"}" | api_ok >/dev/null
+  fi
+}
+
 # Moves the image tags: the old serving image becomes previous, so the
 # cleanup policy never deletes a running or rollback image (spec §10.3).
 move_tags() {
-  local current
-  current="$(gcloud artifacts docker images describe "${IMAGE_BASE}:serving" --project "$PROJECT_ID" \
-    --format='value(image_summary.digest)' 2>/dev/null || true)"
-  if [ -n "$current" ]; then
-    gcloud artifacts docker tags add "${IMAGE_BASE}@${current}" "${IMAGE_BASE}:previous" --project "$PROJECT_ID" --quiet
-  fi
-  gcloud artifacts docker tags add "$image" "${IMAGE_BASE}:serving" --project "$PROJECT_ID" --quiet
+  packages="https://artifactregistry.googleapis.com/v1/projects/${PROJECT_ID}/locations/${REGION}/repositories/${REPOSITORY}/packages/app"
+  local digest current
+  digest="$(gcloud artifacts docker images describe "$image" --project "$PROJECT_ID" \
+    --format='value(image_summary.digest)')"
+  local version="projects/${PROJECT_ID}/locations/${REGION}/repositories/${REPOSITORY}/packages/app/versions/${digest}"
+  current="$(api GET "${packages}/tags/serving" | api_ok 404 | jq -r '.version // empty')"
+  [ "$current" = "$version" ] && return 0
+  [ -n "$current" ] && set_tag previous "$current"
+  set_tag serving "$version"
 }
 
 case "$mode" in
