@@ -6,7 +6,7 @@
 
 :8080 {
 	# API, files route and liveness go to FastAPI.
-	@backend path /api/* /healthz
+	@backend path /api/*
 	reverse_proxy @backend backend:8000
 
 	# Page loads without a locale prefix go to FastAPI, which redirects to the user's

@@ -19,7 +19,7 @@ echo "Smoke-testing $url"
 fail() { echo "Smoke test failed: $*" >&2; exit 1; }
 get() { curl -sS --retry 3 --retry-all-errors --max-time 20 "$@"; }
 
-[ "$(get -o /dev/null -w '%{http_code}' "$url/healthz")" = 200 ] || fail "/healthz"
+[ "$(get -o /dev/null -w '%{http_code}' "$url/api/health")" = 200 ] || fail "/api/health"
 
 config="$(get "$url/api/public-config")" || fail "/api/public-config"
 env="$(jq -r .environment <<<"$config")"

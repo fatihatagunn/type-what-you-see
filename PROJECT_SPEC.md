@@ -665,11 +665,11 @@ If image embeddings don't work with API keys, use these fallbacks in this order,
 
 ### 7.9 API (Phase 1)
 
-All endpoints live under `/api` except `/healthz`. They are authenticated by the session cookie unless marked public, follow the endpoint pattern (§7.5.1), return errors as `{ "error": { "code": "…", "fields": { … } } }` with keys from the `errors` namespace (§8.4), and are described in the OpenAPI schema.
+All endpoints live under `/api`. (Cloud Run reserves `/healthz`: Google's front end answers it with its own 404, so the liveness check is `/api/health`.) They are authenticated by the session cookie unless marked public, follow the endpoint pattern (§7.5.1), return errors as `{ "error": { "code": "…", "fields": { … } } }` with keys from the `errors` namespace (§8.4), and are described in the OpenAPI schema.
 
 | Method and path | Who | Purpose |
 | --- | --- | --- |
-| `GET /healthz` | public | Liveness check |
+| `GET /api/health` | public | Liveness check |
 | `GET /api/public-config` | public | Runtime configuration (§7.4) |
 | `POST /api/session` | anyone with a fresh Google ID token | Create the session cookie and the user profile (§7.6) |
 | `POST /api/session/realtime-token` | signed-in user | Custom token for the in-memory Firestore session |
@@ -1147,7 +1147,7 @@ Label changes made by the production workflow itself use `GITHUB_TOKEN`, so they
 1. Build the image with Cloud Build (`scripts/gcp/build-image.sh`), or reuse an existing one.
 2. Deploy the Firestore indexes (`scripts/gcp/deploy-firestore.sh --indexes-only`). Indexes are additive. Firestore **rules** are never deployed by CI (§9.4).
 3. Deploy a **candidate revision that gets no traffic**, tagged `candidate`.
-4. Smoke-test the candidate's URL: `/healthz`, `/api/public-config` (environment `production`, no label) and the landing page.
+4. Smoke-test the candidate's URL: `/api/health`, `/api/public-config` (environment `production`, no label) and the landing page.
 5. If the smoke test passes, send 100 % of traffic to the candidate, record what is running in the service labels `twys-source` (`main` or `pr-<N>`) and `twys-sha`, and move the image tags `serving` and `previous` (§10.3). If it fails, production keeps serving the previous revision, and the run fails and reports. A failed hold deploy also ends the hold.
 
 `scripts/gcp/deploy.sh` wraps `gcloud run deploy … --no-traffic --tag candidate` for `--candidate`, and `gcloud run services update-traffic … --to-tags candidate=100` plus the labels and image tags for `--promote`. `make rollback` sends traffic back to the previous revision. Verify these commands, and check how traffic behaves on the very first deploy after Terraform created the service.
@@ -1696,6 +1696,7 @@ Design Phase 1 so these fit without a rewrite; for example, store the `mode` fie
 | 2026-11-26 | First version, agreed with Fatih |
 | 2026-11-26 | Integrated Fatih's development rules (§1.6, §9, §18): httpOnly session cookie and same-origin check, files only through an authenticated route, language from a cookie, Docker everywhere, CI through `make`, git and PR rules, repository layer and audit fields, AES-256-GCM for the key cookie, build source cleanup |
 | 2026-11-26 | Fatih approved the read-only client listeners. Production deploys: merges first, `make deploy` kept, and a temporary `deploy:main` hold of at most 4 hours (§10.8) |
+| 2026-11-30 | Liveness check moved from `/healthz` to `/api/health`, because Cloud Run reserves `/healthz` (§7.9, §10.8.3) |
 
 ---
 

@@ -23,8 +23,8 @@ def client(tmp_path: Path) -> TestClient:
     return TestClient(create_app(settings), base_url="http://localhost:8080")
 
 
-def test_healthz(client: TestClient) -> None:
-    assert client.get("/healthz").json() == {"status": "ok"}
+def test_health(client: TestClient) -> None:
+    assert client.get("/api/health").json() == {"status": "ok"}
 
 
 def test_public_config_shape(client: TestClient) -> None:
@@ -70,7 +70,7 @@ def test_origin_matches_host(origin: str | None, host: str, ok: bool) -> None:
 
 
 def test_security_headers(client: TestClient) -> None:
-    headers = client.get("/healthz").headers
+    headers = client.get("/api/health").headers
     assert headers["x-content-type-options"] == "nosniff"
     assert headers["cross-origin-opener-policy"] == "same-origin-allow-popups"
     assert "frame-ancestors 'none'" in headers["content-security-policy"]
