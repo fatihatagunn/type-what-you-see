@@ -1,0 +1,121 @@
+name: Deploy production
+
+# Every production deploy goes through this workflow (spec §10.8). It runs only
+# from main, as prod-deployer, one run at a time, and first decides what
+# production should run: the latest main, or a PR that holds deploy:main.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "manual redeploys main if it differs; hold only reconciles deploy:main holds"
+        type: choice
+        options: [manual, hold]
+        default: manual
+  schedule:
+    - cron: "*/10 * * * *" # hold expiry and self-healing (§10.8.1)
+
+permissions:
+  contents: read
+
+# A newer run replaces a queued one; a running rollout is never cut off halfway.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+env:
+  ENVIRONMENT: production
+  HOLD_LABEL: deploy:main
+  MARKER: "<!-- production-hold -->"
+
+jobs:
+  deploy:
+    name: Reconcile production
+    # Never from forks or copies of the repository, and only from main.
+    if: github.repository == 'fatihatagunn/type-what-you-see' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+      actions: write # to dispatch itself again after a failed hold deploy
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EVENT: ${{ github.event_name }}
+      REASON: ${{ inputs.reason }}
+      FREEZE: ${{ vars.PROD_DEPLOY_FREEZE }}
+      HOLD_MAX_HOURS: ${{ vars.PROD_HOLD_MAX_HOURS }}
+    steps:
+      # Scripts always come from main. A held PR's code is only handed to Cloud Build.
+      - name: Check out main (trusted scripts)
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          path: trusted
+          persist-credentials: false
+
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_PROD_DEPLOYER }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Decide what production should run
+        id: target
+        run: trusted/scripts/gcp/production-target.sh
+
+      - name: Check out the code to deploy
+        if: steps.target.outputs.action == 'deploy'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.target.outputs.sha }}
+          path: source
+          persist-credentials: false # the token must not reach the uploaded build source
+
+      # The auth action writes its credentials file into the workspace root, not
+      # into source/, so it is never uploaded with the build source.
+      - name: Build the image with Cloud Build
+        if: steps.target.outputs.action == 'deploy'
+        env:
+          SHA: ${{ steps.target.outputs.sha }}
+        run: trusted/scripts/gcp/build-image.sh "$SHA" source
+
+      - name: Create database indexes
+        if: steps.target.outputs.action == 'deploy'
+        run: trusted/scripts/gcp/deploy-firestore.sh --indexes-only --from source/firestore.indexes.json
+
+      - name: Deploy a candidate revision without traffic
+        if: steps.target.outputs.action == 'deploy'
+        env:
+          SHA: ${{ steps.target.outputs.sha }}
+        run: trusted/scripts/gcp/deploy.sh --candidate "$SHA"
+
+      - name: Smoke-test the candidate
+        if: steps.target.outputs.action == 'deploy'
+        run: trusted/scripts/gcp/smoke-test.sh --candidate
+
+      - name: Send all traffic to the candidate
+        if: steps.target.outputs.action == 'deploy'
+        env:
+          SHA: ${{ steps.target.outputs.sha }}
+          SOURCE: ${{ steps.target.outputs.source }}
+        run: trusted/scripts/gcp/deploy.sh --promote "$SHA" "$SOURCE"
+
+      # Comments on the PRs (hold started, updated or ended). After a failed hold
+      # deploy it removes the label and dispatches this workflow again.
+      - name: Report
+        if: always() && steps.target.outputs.action == 'deploy'
+        env:
+          OUTCOME: ${{ job.status }}
+          SHA: ${{ steps.target.outputs.sha }}
+          SOURCE: ${{ steps.target.outputs.source }}
+          PR: ${{ steps.target.outputs.pr }}
+          UNTIL: ${{ steps.target.outputs.until }}
+          PREVIOUS_SOURCE: ${{ steps.target.outputs.previous_source }}
+          ENDED: ${{ steps.target.outputs.ended }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: trusted/scripts/gcp/production-report.sh

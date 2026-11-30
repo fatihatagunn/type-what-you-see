@@ -874,7 +874,7 @@ There is one multi-stage `Dockerfile`. The reference project's targets are split
 | `CONFIRM=test make gcp-test-reset` | Wipe test data (§10.9.6) |
 | `make gcp-firestore-rules` | Deploy security rules for `ENVIRONMENT`: test first, production with approval |
 | `make gcp-hosts ACTION=add EMAIL=…` | Manage the host allowlist for `ENVIRONMENT` (`add`, `remove`, `list`) |
-| `make event-mode-on`, `make event-mode-off` | Production minimum instances 1 or 0, and the deploy freeze (§13); `on` refuses while a hold is active |
+| `make event-mode-on`, `make event-mode-off` | Production minimum instances 1 or 0 (service-level, so no new revision), and the deploy freeze on or off (§13); `on` refuses while a hold is active |
 | `make rollback` | Send production traffic back to the previous revision (needs approval; refused while a hold is active) |
 
 ### 9.5 Conventions and API types
@@ -1094,7 +1094,7 @@ On every run, `scripts/gcp/production-target.sh` decides from the current state 
    If CI is still running, keep the label and wait for the next run.
 4. **Desired state:** the holding PR's head commit (`pr-<N>`), otherwise the head of `main`.
 5. **Actual state:** the production service's labels `twys-source` and `twys-sha`.
-6. **Deploy** when the desired and actual states differ. Scheduled runs only start, update or end holds. They never move production from one `main` commit to another, so a failed `main` deploy isn't retried every 10 minutes.
+6. **Deploy** when the desired and actual states differ. Scheduled runs only start, update or end holds. They never move production from one `main` commit to another, so a failed `main` deploy (or a rollback) isn't undone every 10 minutes. The one exception is self-healing: a `main` commit whose push run never got to try (a queued run is replaced by a newer one, see `concurrency`) is deployed by the next run. Pushes and manual dispatches (`reason=manual`) deploy `main` whenever it differs; the trigger workflow dispatches with `reason=hold`, which only reconciles holds.
 
 The workflow runs on every push to `main`, on manual dispatch, when the trigger workflow dispatches it (§10.8.2), and every 10 minutes on a schedule, for hold expiry and self-healing. Scheduled runs are free in public repositories. GitHub may delay scheduled runs by a few minutes, so a hold can last slightly longer than 4 hours, and it disables schedules after 60 days without activity in a repository; re-enable the workflow if that happens.
 
@@ -1137,7 +1137,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       # Events created with GITHUB_TOKEN don't start workflows, except workflow_dispatch.
-      - run: gh workflow run deploy-production.yml --ref main -R "$GITHUB_REPOSITORY"
+      - run: gh workflow run deploy-production.yml --ref main -R "$GITHUB_REPOSITORY" -f reason=hold
 ```
 
 Label changes made by the production workflow itself use `GITHUB_TOKEN`, so they never trigger this workflow again.
@@ -1150,24 +1150,33 @@ Label changes made by the production workflow itself use `GITHUB_TOKEN`, so they
 4. Smoke-test the candidate's URL: `/api/health`, `/api/public-config` (environment `production`, no label) and the landing page.
 5. If the smoke test passes, send 100 % of traffic to the candidate, record what is running in the service labels `twys-source` (`main` or `pr-<N>`) and `twys-sha`, and move the image tags `serving` and `previous` (§10.3). If it fails, production keeps serving the previous revision, and the run fails and reports. A failed hold deploy also ends the hold.
 
-`scripts/gcp/deploy.sh` wraps `gcloud run deploy … --no-traffic --tag candidate` for `--candidate`, and `gcloud run services update-traffic … --to-tags candidate=100` plus the labels and image tags for `--promote`. `make rollback` sends traffic back to the previous revision. Verify these commands, and check how traffic behaves on the very first deploy after Terraform created the service.
+`scripts/gcp/deploy.sh` wraps `gcloud run deploy … --no-traffic --tag candidate` for `--candidate`, and `gcloud run services update-traffic … --to-revisions <candidate revision>=100` plus the labels and image tags for `--promote`. `make rollback` (`scripts/gcp/rollback.sh`) sends all traffic to the newest ready revision that runs the image tagged `previous`, swaps the `serving` and `previous` tags and records `twys-source=rollback`; scheduled runs leave a rollback alone until the next merge or a manual dispatch. It is allowed during the event freeze, because it is the event-day fallback. `make deploy` refuses during the freeze. Verify these commands, and check how traffic behaves on the very first deploy after Terraform created the service.
 
 **Only scripts from `main` ever run with production credentials.** The workflow checks out `main` into `trusted/` and runs every script from there. A held PR's code is checked out into `source/` and only handed to Cloud Build, which builds it with the trusted `cloudbuild.yaml` as the build service account; it never runs on the runner. Its `Dockerfile` still runs inside Cloud Build with the production build account, so Fatih approves holds only for PRs he has reviewed.
 
 ```yaml
 name: Deploy production
 
+# Every production deploy goes through this workflow (spec §10.8). It runs only
+# from main, as prod-deployer, one run at a time, and first decides what
+# production should run: the latest main, or a PR that holds deploy:main.
+
 on:
   push:
     branches: [main]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "manual redeploys main if it differs; hold only reconciles deploy:main holds"
+        type: choice
+        options: [manual, hold]
+        default: manual
   schedule:
-    - cron: "*/10 * * * *"   # hold expiry and self-healing (§10.8.1)
+    - cron: "*/10 * * * *" # hold expiry and self-healing (§10.8.1)
 
 permissions:
   contents: read
 
-# Every production change goes through this workflow, one run at a time.
 # A newer run replaces a queued one; a running rollout is never cut off halfway.
 concurrency:
   group: production
@@ -1175,8 +1184,6 @@ concurrency:
 
 env:
   ENVIRONMENT: production
-  PROJECT_ID: <PROJECT_ID>
-  REGION: europe-west1
   HOLD_LABEL: deploy:main
   MARKER: "<!-- production-hold -->"
 
@@ -1184,17 +1191,18 @@ jobs:
   deploy:
     name: Reconcile production
     # Never from forks or copies of the repository, and only from main.
-    if: github.repository == '<OWNER>/<REPO>' && github.ref == 'refs/heads/main'
+    if: github.repository == 'fatihatagunn/type-what-you-see' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
       issues: write
       pull-requests: write
-      actions: write   # to dispatch itself again after a failed hold deploy
+      actions: write # to dispatch itself again after a failed hold deploy
     env:
       GH_TOKEN: ${{ github.token }}
       EVENT: ${{ github.event_name }}
+      REASON: ${{ inputs.reason }}
       FREEZE: ${{ vars.PROD_DEPLOY_FREEZE }}
       HOLD_MAX_HOURS: ${{ vars.PROD_HOLD_MAX_HOURS }}
     steps:
@@ -1202,18 +1210,19 @@ jobs:
       - name: Check out main (trusted scripts)
         uses: actions/checkout@v5
         with:
+          ref: main
           path: trusted
+          persist-credentials: false
 
-      - uses: google-github-actions/auth@v2
+      - uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_PROD_DEPLOYER }}
 
-      - uses: google-github-actions/setup-gcloud@v2
+      - uses: google-github-actions/setup-gcloud@v3
 
       - name: Decide what production should run
         id: target
-        # Outputs: action (none | deploy), sha, source (main | pr-N), pr, previous_source.
         run: trusted/scripts/gcp/production-target.sh
 
       - name: Check out the code to deploy
@@ -1222,8 +1231,10 @@ jobs:
         with:
           ref: ${{ steps.target.outputs.sha }}
           path: source
-          persist-credentials: false   # the token must not reach the uploaded build source
+          persist-credentials: false # the token must not reach the uploaded build source
 
+      # The auth action writes its credentials file into the workspace root, not
+      # into source/, so it is never uploaded with the build source.
       - name: Build the image with Cloud Build
         if: steps.target.outputs.action == 'deploy'
         env:
@@ -1251,8 +1262,8 @@ jobs:
           SOURCE: ${{ steps.target.outputs.source }}
         run: trusted/scripts/gcp/deploy.sh --promote "$SHA" "$SOURCE"
 
-      # Comments on the PR (hold started, updated or ended). After a failed hold deploy it
-      # removes the label and dispatches this workflow again, so production returns to main.
+      # Comments on the PRs (hold started, updated or ended). After a failed hold
+      # deploy it removes the label and dispatches this workflow again.
       - name: Report
         if: always() && steps.target.outputs.action == 'deploy'
         env:
@@ -1260,7 +1271,9 @@ jobs:
           SHA: ${{ steps.target.outputs.sha }}
           SOURCE: ${{ steps.target.outputs.source }}
           PR: ${{ steps.target.outputs.pr }}
+          UNTIL: ${{ steps.target.outputs.until }}
           PREVIOUS_SOURCE: ${{ steps.target.outputs.previous_source }}
+          ENDED: ${{ steps.target.outputs.ended }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: trusted/scripts/gcp/production-report.sh
 ```
@@ -1697,6 +1710,7 @@ Design Phase 1 so these fit without a rewrite; for example, store the `mode` fie
 | 2026-11-26 | Integrated Fatih's development rules (§1.6, §9, §18): httpOnly session cookie and same-origin check, files only through an authenticated route, language from a cookie, Docker everywhere, CI through `make`, git and PR rules, repository layer and audit fields, AES-256-GCM for the key cookie, build source cleanup |
 | 2026-11-26 | Fatih approved the read-only client listeners. Production deploys: merges first, `make deploy` kept, and a temporary `deploy:main` hold of at most 4 hours (§10.8) |
 | 2026-11-30 | Liveness check moved from `/healthz` to `/api/health`, because Cloud Run reserves `/healthz` (§7.9, §10.8.3) |
+| 2026-11-30 | Production workflow details (§10.8): `workflow_dispatch` takes `reason` (`manual` or `hold`), scheduled runs deploy a `main` commit whose push run never ran, rollback targets the image tagged `previous` and is allowed during the freeze, and event mode uses the service-level minimum instances (`--min`), which creates no revision |
 
 ---
 

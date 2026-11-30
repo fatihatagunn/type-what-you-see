@@ -78,3 +78,12 @@ Each entry: date, decision, reason, alternatives considered.
 
 - **Decision:** Firestore indexes and rules, Firebase Auth authorised domains, the allowlist and the service labels are changed with `curl` and `jq` against the REST APIs (`api` and `api_ok` in `scripts/gcp/common.sh`), so neither the runner nor a developer machine needs Node.js or the Firebase CLI. Service labels are patched with `updateMask=labels`, which records what runs without creating a revision.
 - **Alternatives:** the Firebase CLI in a container (heavier, and it needs its own login on developer machines).
+
+## 2026-11-30 · Production workflow details
+
+- **Decision:** `deploy-production.yml` follows spec §10.8 with these choices:
+  - `workflow_dispatch` takes `reason`. `manual` redeploys `main` if it differs; `hold` (used by the trigger workflow and after a failed hold deploy) only reconciles holds.
+  - Scheduled runs deploy a `main` commit only if no push run for it completed, because a queued push run can be replaced by a newer run in the `production` concurrency group. An API error counts as "attempted", so the safe default is to deploy nothing.
+  - `make rollback` targets the newest ready revision that runs the image tagged `previous`, swaps the tags and records `twys-source=rollback`; scheduled runs leave it alone. It is allowed during the freeze (the event-day fallback); `make deploy` is not.
+  - Event mode sets the service-level minimum (`gcloud run services update --min`), which creates no revision. A revision-level minimum would create a revision that gets no traffic, because promotes pin traffic to a named revision. Terraform ignores the service-level `scaling` block.
+- **Alternatives:** rollback to "the revision before the current one" (could pick a candidate that failed its smoke test); retrying failed `main` deploys on schedule (a broken build would loop every 10 minutes).

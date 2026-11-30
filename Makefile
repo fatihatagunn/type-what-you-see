@@ -8,7 +8,8 @@ SERVICE ?= backend
 
 .PHONY: help up down logs lint test test-backend test-frontend test-integration e2e test-shell \
         tools-build shell install openapi check-openapi prod build-runner tf-check gcp-shared-setup \
-        gcp-test-setup gcp-prod-setup gcp-env-setup gcp-firestore-rules gcp-hosts deploy
+        gcp-test-setup gcp-prod-setup gcp-env-setup gcp-firestore-rules gcp-hosts deploy rollback \
+        event-mode-on event-mode-off gcp-test-reset
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n",$$1,$$2}'
@@ -122,3 +123,15 @@ gcp-hosts: ## Host allowlist for ENVIRONMENT: ACTION=list|add|remove EMAIL=...
 
 deploy: ## Deploy HEAD: ENVIRONMENT=test make deploy, or make deploy (production, needs approval)
 	scripts/gcp/local-deploy.sh
+
+rollback: ## Production: send traffic back to the previous revision (needs approval; refused during a hold)
+	ENVIRONMENT=production scripts/gcp/rollback.sh
+
+event-mode-on: ## Production: deploy freeze on, 1 warm instance (needs approval; refused during a hold)
+	ENVIRONMENT=production scripts/gcp/event-mode.sh on
+
+event-mode-off: ## Production: scale to zero again and lift the deploy freeze (needs approval)
+	ENVIRONMENT=production scripts/gcp/event-mode.sh off
+
+gcp-test-reset: ## Wipe test data except the host allowlist: CONFIRM=test make gcp-test-reset
+	ENVIRONMENT=test scripts/gcp/test-reset.sh
