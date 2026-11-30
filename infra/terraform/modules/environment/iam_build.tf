@@ -13,3 +13,11 @@ resource "google_storage_bucket_iam_member" "build_bucket" {
   role   = "roles/storage.objectAdmin"
   member = google_service_account.build.member
 }
+
+# Cloud Build checks that the build account can read the source and log
+# bucket's metadata, which roles/storage.objectAdmin doesn't cover.
+resource "google_storage_bucket_iam_member" "build_bucket_viewer" {
+  bucket = google_storage_bucket.builds.name
+  role   = "roles/storage.bucketViewer"
+  member = google_service_account.build.member
+}
